@@ -15,6 +15,29 @@ function payload(response) {
   return response.body.data;
 }
 
+function mcpResult(response) {
+  const message = response.headers['content-type'].includes('text/event-stream')
+    ? JSON.parse(response.text.match(/^data: (.+)$/m)[1])
+    : response.body;
+  return message.result;
+}
+
+async function callMcpTool(name, args, id = 100) {
+  const response = await request(app.server)
+    .post('/mcp')
+    .set('accept', 'application/json, text/event-stream')
+    .send({
+      jsonrpc: '2.0',
+      id,
+      method: 'tools/call',
+      params: { name, arguments: args },
+    })
+    .expect(200);
+  const result = mcpResult(response);
+  assert.equal(result.isError, undefined, result.content?.[0]?.text);
+  return result.structuredContent;
+}
+
 test.before(async () => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'financial-api-'));
   database = new DatabaseClient({ filename: path.join(tempDir, 'test.sqlite') });
@@ -31,6 +54,184 @@ test.after(async () => {
 test('health check', async () => {
   const response = await request(app.server).get('/api/v1/health').expect(200);
   assert.equal(response.body.status, 'ok');
+});
+
+test('MCP expõe ferramentas de consulta em /mcp', async () => {
+  const initialize = await request(app.server)
+    .post('/mcp')
+    .set('accept', 'application/json, text/event-stream')
+    .send({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-03-26',
+        capabilities: {},
+        clientInfo: { name: 'api-test', version: '1.0.0' },
+      },
+    })
+    .expect(200);
+
+  assert.equal(mcpResult(initialize).serverInfo.name, 'financial-api');
+
+  const tools = await request(app.server)
+    .post('/mcp')
+    .set('accept', 'application/json, text/event-stream')
+    .send({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
+    .expect(200);
+
+  assert.deepEqual(
+    mcpResult(tools).tools.map((tool) => tool.name),
+    [
+      'get_api_health',
+      'create_account',
+      'list_accounts',
+      'get_account',
+      'update_account',
+      'create_user',
+      'list_users',
+      'get_user',
+      'get_user_by_chat_id',
+      'update_user',
+      'delete_user',
+      'create_ambient',
+      'list_ambients',
+      'get_ambient',
+      'update_ambient',
+      'create_transaction',
+      'list_transactions',
+      'get_transaction',
+      'update_transaction',
+      'delete_transaction',
+      'create_transfer',
+      'get_transfer',
+      'update_transfer',
+      'delete_transfer',
+      'get_financial_summary',
+      'get_expenses_by_category',
+      'get_cash_flow',
+    ],
+  );
+
+  const ambient = await callMcpTool('create_ambient', {
+    name: 'Ambiente MCP',
+    type: 'standart',
+  }, 3);
+  assert.ok(ambient.id);
+
+  const account = await callMcpTool('create_account', {
+    ambientId: ambient.id,
+    name: 'Conta MCP',
+    type: 'checking',
+  }, 4);
+  const accounts = await callMcpTool('list_accounts', { ambientId: ambient.id }, 5);
+  assert.deepEqual(accounts.data.map((item) => item.id), [account.id]);
+  assert.equal((await callMcpTool('get_account', { id: account.id, ambientId: ambient.id }, 6)).id, account.id);
+  assert.equal((await callMcpTool('update_account', {
+    id: account.id,
+    ambientId: ambient.id,
+    name: 'Conta MCP atualizada',
+  }, 15)).name, 'Conta MCP atualizada');
+
+  const user = await callMcpTool('create_user', {
+    name: 'Usuário MCP',
+    ambientId: ambient.id,
+    chat_id: 'mcp-chat',
+  }, 7);
+  assert.equal((await callMcpTool('get_user_by_chat_id', {
+    chat_id: 'mcp-chat',
+    ambientId: ambient.id,
+  }, 8)).id, user.id);
+  assert.equal((await callMcpTool('update_user', {
+    id: user.id,
+    ambientId: ambient.id,
+    name: 'Usuário MCP atualizado',
+  }, 16)).name, 'Usuário MCP atualizado');
+  assert.deepEqual((await callMcpTool('list_users', { ambientId: ambient.id }, 9)).data.map((item) => item.id), [user.id]);
+
+  assert.equal((await callMcpTool('update_ambient', {
+    ambientId: ambient.id,
+    name: 'Ambiente MCP atualizado',
+  }, 17)).name, 'Ambiente MCP atualizado');
+  assert.equal((await callMcpTool('get_ambient', { ambientId: ambient.id }, 18)).name, 'Ambiente MCP atualizado');
+  assert.equal((await callMcpTool('list_ambients', { ambientId: ambient.id }, 19)).data[0].id, ambient.id);
+
+  const transaction = await callMcpTool('create_transaction', {
+    accountId: account.id,
+    ambientId: ambient.id,
+    type: 'income',
+    amountCents: 500,
+    occurredOn: '2026-10-01',
+  }, 10);
+  assert.equal((await callMcpTool('get_transaction', {
+    id: transaction.id,
+    ambientId: ambient.id,
+  }, 11)).id, transaction.id);
+  assert.equal((await callMcpTool('update_transaction', {
+    id: transaction.id,
+    ambientId: ambient.id,
+    description: 'Lançamento atualizado',
+  }, 20)).description, 'Lançamento atualizado');
+  const summary = await callMcpTool('get_financial_summary', { ambientId: ambient.id }, 12);
+  assert.equal(summary.transactionCount, 1);
+  assert.equal(summary.incomeCents, 500);
+  assert.deepEqual((await callMcpTool('get_expenses_by_category', {
+    ambientId: ambient.id,
+  }, 28)).data, []);
+  assert.equal((await callMcpTool('get_cash_flow', {
+    ambientId: ambient.id,
+    groupBy: 'day',
+  }, 29)).data[0].incomeCents, 500);
+
+  const secondAccount = await callMcpTool('create_account', {
+    ambientId: ambient.id,
+    name: 'Segunda conta MCP',
+    type: 'savings',
+  }, 21);
+  const transfer = await callMcpTool('create_transfer', {
+    ambientId: ambient.id,
+    fromAccountId: account.id,
+    toAccountId: secondAccount.id,
+    amountCents: 200,
+    occurredOn: '2026-10-02',
+  }, 22);
+  assert.equal((await callMcpTool('get_transfer', {
+    transferId: transfer.transferId,
+    ambientId: ambient.id,
+  }, 23)).amountCents, 200);
+  assert.equal((await callMcpTool('update_transfer', {
+    transferId: transfer.transferId,
+    ambientId: ambient.id,
+    amountCents: 250,
+  }, 24)).amountCents, 250);
+  assert.equal((await callMcpTool('delete_transfer', {
+    transferId: transfer.transferId,
+    ambientId: ambient.id,
+  }, 25)).deleted, true);
+  assert.equal((await callMcpTool('delete_transaction', {
+    id: transaction.id,
+    ambientId: ambient.id,
+  }, 26)).deleted, true);
+  assert.equal((await callMcpTool('delete_user', {
+    id: user.id,
+    ambientId: ambient.id,
+  }, 27)).deleted, true);
+
+  const otherAmbient = await callMcpTool('create_ambient', {
+    name: 'Outro ambiente MCP',
+    type: 'standart',
+  }, 13);
+  const crossScope = await request(app.server)
+    .post('/mcp')
+    .set('accept', 'application/json, text/event-stream')
+    .send({
+      jsonrpc: '2.0',
+      id: 14,
+      method: 'tools/call',
+      params: { name: 'get_account', arguments: { id: account.id, ambientId: otherAmbient.id } },
+    })
+    .expect(200);
+  assert.equal(mcpResult(crossScope).isError, true);
 });
 
 test('migra painel antigo para users e ambient sem perder relacionamentos', () => {

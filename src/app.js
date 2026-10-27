@@ -3,6 +3,7 @@ const cors = require('@fastify/cors');
 const sensible = require('@fastify/sensible');
 const { FinancialRepository, NotFoundError, ConflictError } = require('./db/repository');
 const { apiRoutes } = require('./routes/api');
+const { mcpRoutes } = require('./mcp');
 
 function createApp({ database, logger = true } = {}) {
   if (!database) throw new Error('database é obrigatório.');
@@ -39,6 +40,7 @@ function createApp({ database, logger = true } = {}) {
   });
 
   app.register(apiRoutes, { prefix: '/api/v1' });
+  app.register(mcpRoutes);
 
   app.addHook('onClose', async () => {
     database.close();

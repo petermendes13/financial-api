@@ -37,7 +37,8 @@ npm run db:migrate
 npm start
 ```
 
-Por padrão, o servidor escuta em `http://localhost:3000` e cria o banco em `data/financial.sqlite`.
+Por padrão, o servidor escuta em `http://localhost:3050` e cria o banco em `data/financial.sqlite`.
+O servidor MCP Streamable HTTP também fica disponível no mesmo host e porta, em `http://localhost:3050/mcp`.
 
 Para desenvolvimento com reinício automático:
 
@@ -61,7 +62,7 @@ npm test
 
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
-| `PORT` | `3000` | Porta HTTP. |
+| `PORT` | `3050` | Porta HTTP. |
 | `HOST` | `0.0.0.0` | Interface de escuta. |
 | `DATABASE_PATH` | `./data/financial.sqlite` | Caminho do arquivo SQLite. |
 | `CORS_ORIGIN` | `*` | Origem permitida pelo CORS; restringir em produção. |
@@ -70,6 +71,22 @@ npm test
 ## Endpoints
 
 Todos os endpoints de negócio usam o prefixo `/api/v1`.
+
+### Servidor MCP
+
+O endpoint `/mcp` usa o transporte **Streamable HTTP** do protocolo MCP e compartilha o processo, a porta e o repositório da API. Exceto autenticação, as operações da API estão disponíveis como ferramentas MCP:
+
+- **Health:** `get_api_health`.
+- **Contas:** `create_account`, `list_accounts`, `get_account`, `update_account`.
+- **Usuários:** `create_user`, `list_users`, `get_user`, `get_user_by_chat_id`, `update_user`, `delete_user`.
+- **Ambientes:** `create_ambient`, `list_ambients`, `get_ambient`, `update_ambient`.
+- **Lançamentos:** `create_transaction`, `list_transactions`, `get_transaction`, `update_transaction`, `delete_transaction`.
+- **Transferências:** `create_transfer`, `get_transfer`, `update_transfer`, `delete_transfer`.
+- **Dashboards:** `get_financial_summary`, `get_expenses_by_category`, `get_cash_flow`.
+
+Informe `ambientId` nas consultas e operações de dados vinculados a um ambiente; as ferramentas verificam se os registros consultados ou alterados pertencem ao ambiente informado. `create_ambient` é a exceção, pois cria um ambiente novo e retorna o `ambientId` gerado. Nas atualizações de contas e usuários, `newAmbientId` pode ser usado para alterar o vínculo de ambiente. A ferramenta `get_transfer` complementa o endpoint REST, que não possui uma rota GET dedicada para transferências.
+
+O endpoint MCP não possui autenticação própria e segue a exposição de rede configurada para a API. Restrinja `HOST`/acesso de rede e não o exponha publicamente sem implementar autenticação e autorização.
 
 | Método | Endpoint | Finalidade |
 | --- | --- | --- |
