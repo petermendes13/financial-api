@@ -50,7 +50,7 @@ const ambientUpdateSchema = ambientSchema.partial().strict().refine(
 const transactionSchema = z.object({
   accountId: uuid,
   type: z.enum(['income', 'expense', 'transfer_in', 'transfer_out']),
-  amountCents: z.number().int().positive(),
+  amountCents: z.number().int().min(1),
   category: z.string().trim().max(80).optional().nullable(),
   description: z.string().trim().max(500).optional().nullable(),
   occurredOn: isoDate,
@@ -66,7 +66,7 @@ const transactionUpdateSchema = transactionSchema.partial().strict().refine(
 const transferSchema = z.object({
   fromAccountId: uuid,
   toAccountId: uuid,
-  amountCents: z.number().int().positive(),
+  amountCents: z.number().int().min(1),
   description: z.string().trim().max(500).optional().nullable(),
   occurredOn: isoDate,
 }).strict();
@@ -74,7 +74,7 @@ const transferSchema = z.object({
 const transferUpdateSchema = z.object({
   fromAccountId: uuid,
   toAccountId: uuid,
-  amountCents: z.number().int().positive(),
+  amountCents: z.number().int().min(1),
   description: z.string().trim().max(500).optional().nullable(),
   occurredOn: isoDate,
 }).partial().strict().refine(

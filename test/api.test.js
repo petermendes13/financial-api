@@ -79,9 +79,10 @@ test('MCP expõe ferramentas de consulta em /mcp', async () => {
     .set('accept', 'application/json, text/event-stream')
     .send({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
     .expect(200);
+  const listedTools = mcpResult(tools).tools;
 
   assert.deepEqual(
-    mcpResult(tools).tools.map((tool) => tool.name),
+    listedTools.map((tool) => tool.name),
     [
       'get_api_health',
       'create_account',
@@ -112,6 +113,17 @@ test('MCP expõe ferramentas de consulta em /mcp', async () => {
       'get_cash_flow',
     ],
   );
+  for (const toolName of [
+    'create_transaction',
+    'update_transaction',
+    'create_transfer',
+    'update_transfer',
+  ]) {
+    const amountSchema = listedTools.find((tool) => tool.name === toolName)
+      .inputSchema.properties.amountCents;
+    assert.equal(amountSchema.minimum, 1);
+    assert.equal('exclusiveMinimum' in amountSchema, false);
+  }
 
   const ambient = await callMcpTool('create_ambient', {
     name: 'Ambiente MCP',
