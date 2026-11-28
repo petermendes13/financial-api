@@ -34,7 +34,7 @@ const deleteAnnotations = { ...updateAnnotations, idempotentHint: true };
 
 function toolResult(data) {
   return {
-    content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+    content: [{ type: 'text', text: JSON.stringify(data) }],
     structuredContent: Array.isArray(data) ? { data } : data,
   };
 }

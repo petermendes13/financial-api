@@ -86,6 +86,21 @@ O endpoint `/mcp` usa o transporte **Streamable HTTP** do protocolo MCP e compar
 
 Informe `ambientId` nas consultas e operações de dados vinculados a um ambiente; as ferramentas verificam se os registros consultados ou alterados pertencem ao ambiente informado. `create_ambient` é a exceção, pois cria um ambiente novo e retorna o `ambientId` gerado. Nas atualizações de contas e usuários, `newAmbientId` pode ser usado para alterar o vínculo de ambiente. A ferramenta `get_transfer` complementa o endpoint REST, que não possui uma rota GET dedicada para transferências.
 
+### MCP enxuto do agente (`/mcp/agent`)
+
+Feito para o agente do WhatsApp (n8n), gasta bem menos tokens que o `/mcp`:
+
+- O ambiente vai na URL: `http://HOST:3050/mcp/agent?ambientId=<uuid>`. As ferramentas não pedem `ambientId` e só enxergam aquele ambiente.
+- Só 9 ferramentas: `list_accounts`, `create_account`, `create_transaction`, `list_transactions`, `update_transaction`, `delete_transaction`, `create_transfer`, `get_summary`, `get_expenses_by_category`.
+- As respostas vêm em texto compacto, uma linha por item, com valores já em R$ (ex.: `f9b0b49f | 2026-11-26 | Saída | R$ 45,90 | Nubank | pets | Ração`) e sem `structuredContent` duplicado.
+- Os IDs aparecem com 8 caracteres e as ferramentas aceitam o ID curto ou o completo.
+- `list_transactions` aceita `search` (busca em descrição, categoria e conta) e por padrão traz os últimos 30 dias, 20 itens.
+- Estorno: `create_transaction` com `reversesId` grava `metadata.reversesTransactionId`.
+
+`GET /api/v1/agent/context?ambientId=<uuid>` devolve, sem passar pelo modelo, as contas (`id`, `shortId`, `name`, `type`), as categorias (as já usadas primeiro, mais as 6 padrão) e `usedCategories` com a contagem. O n8n chama essa rota antes do agente e coloca o resultado no prompt.
+
+O `/mcp` original continua igual (só o texto JSON das respostas deixou de ser indentado).
+
 O endpoint MCP não possui autenticação própria e segue a exposição de rede configurada para a API. Restrinja `HOST`/acesso de rede e não o exponha publicamente sem implementar autenticação e autorização.
 
 | Método | Endpoint | Finalidade |

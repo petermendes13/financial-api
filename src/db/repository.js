@@ -578,7 +578,7 @@ class FinancialRepository {
     return { id, deleted: true };
   }
 
-  listTransactions({ accountId, ambientId, type, category, from, to, limit, offset }) {
+  listTransactions({ accountId, ambientId, type, category, from, to, search, limit, offset }) {
     const filters = [];
     const params = {};
     if (accountId) { filters.push('t.account_id = @accountId'); params.accountId = accountId; }
@@ -587,6 +587,12 @@ class FinancialRepository {
     if (category) { filters.push('LOWER(t.category) = LOWER(@category)'); params.category = category; }
     if (from) { filters.push('t.occurred_on >= @from'); params.from = from; }
     if (to) { filters.push('t.occurred_on <= @to'); params.to = to; }
+    if (search) {
+      filters.push(`(LOWER(COALESCE(t.description, '')) LIKE @search
+        OR LOWER(COALESCE(t.category, '')) LIKE @search
+        OR LOWER(a.name) LIKE @search)`);
+      params.search = `%${String(search).trim().toLowerCase()}%`;
+    }
     const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
     const rows = this.db.prepare(`
       SELECT t.*, a.name AS account_name
@@ -599,9 +605,47 @@ class FinancialRepository {
     const total = this.db.prepare(`
       SELECT COUNT(*) AS count
       FROM transactions t
+      JOIN accounts a ON a.id = t.account_id
       ${where}
     `).get(params).count;
     return { items: rows.map(toTransaction), total, limit, offset };
+  }
+
+  /**
+   * Categorias já usadas em receitas/despesas do ambiente, das mais usadas para as menos usadas.
+   */
+  listCategories(ambientId) {
+    return this.db.prepare(`
+      SELECT LOWER(TRIM(category)) AS category, type, COUNT(*) AS transaction_count
+      FROM transactions
+      WHERE ambient_id = @ambientId
+        AND type IN ('income', 'expense')
+        AND category IS NOT NULL AND TRIM(category) <> ''
+      GROUP BY LOWER(TRIM(category)), type
+      ORDER BY transaction_count DESC, category ASC
+    `).all({ ambientId }).map((row) => ({
+      category: row.category,
+      type: row.type,
+      transactionCount: row.transaction_count,
+    }));
+  }
+
+  /**
+   * Resolve um ID completo ou um prefixo (mín. 4 caracteres) dentro do ambiente.
+   * Usado pelo MCP do agente, que trabalha com IDs curtos para economizar tokens.
+   */
+  resolveIdInAmbient(table, idOrPrefix, ambientId, label) {
+    if (!['accounts', 'transactions'].includes(table)) throw new Error('Tabela inválida.');
+    const value = String(idOrPrefix || '').trim().toLowerCase();
+    if (!/^[0-9a-f-]{4,36}$/.test(value)) throw new NotFoundError(`${label} ${idOrPrefix} não encontrado.`);
+    const rows = this.db.prepare(`
+      SELECT id FROM ${table}
+      WHERE ambient_id = @ambientId AND id LIKE @prefix
+      LIMIT 2
+    `).all({ ambientId, prefix: `${value}%` });
+    if (rows.length === 0) throw new NotFoundError(`${label} ${idOrPrefix} não encontrado.`);
+    if (rows.length > 1) throw new ConflictError(`${label} ${idOrPrefix} é ambíguo; informe mais caracteres do ID.`);
+    return rows[0].id;
   }
 
   getDashboardSummary({ from, to, accountId, ambientId }) {

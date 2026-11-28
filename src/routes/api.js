@@ -19,6 +19,7 @@ const transactionQuerySchema = z.object({
   ambientId: z.string().uuid().optional(),
   type: z.enum(['income', 'expense', 'transfer_in', 'transfer_out']).optional(),
   category: z.string().trim().max(80).optional(),
+  search: z.string().trim().max(80).optional(),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -34,6 +35,12 @@ const userQuerySchema = z.object({
   includeInactive: z.enum(['true', 'false']).default('false'),
   ambientId: z.string().uuid().optional(),
 }).strict();
+
+const agentContextQuerySchema = z.object({
+  ambientId: z.string().uuid(),
+}).strict();
+
+const DEFAULT_CATEGORIES = ['alimentação', 'transporte', 'lazer', 'moradia', 'salário', 'outros'];
 
 const ambientQuerySchema = z.object({
   includeInactive: z.enum(['true', 'false']).default('false'),
@@ -221,6 +228,25 @@ async function apiRoutes(app) {
   app.delete('/transactions/:id', async (request, reply) => {
     const result = repository.deleteTransaction(request.params.id);
     return { data: result };
+  });
+
+  // Contexto compacto para o agente do n8n (contas + categorias), buscado antes de chamar o modelo.
+  app.get('/agent/context', async (request, reply) => {
+    const parsed = agentContextQuerySchema.safeParse(request.query);
+    if (!parsed.success) return validationError(reply, parsed.error);
+    const { ambientId } = parsed.data;
+    if (!repository.getAmbient(ambientId)) {
+      return reply.code(404).send({ error: { code: 'AMBIENT_NOT_FOUND', message: 'Ambiente não encontrado.' } });
+    }
+    const accounts = repository.listAccounts({ ambientId }).map((account) => ({
+      id: account.id,
+      shortId: account.id.slice(0, 8),
+      name: account.name,
+      type: account.type,
+    }));
+    const used = repository.listCategories(ambientId);
+    const categories = [...new Set([...used.map((item) => item.category), ...DEFAULT_CATEGORIES])];
+    return { data: { accounts, categories, usedCategories: used } };
   });
 
   app.get('/dashboard/summary', async (request, reply) => {

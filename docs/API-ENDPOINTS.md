@@ -1006,3 +1006,31 @@ Em produção, a API deve receber autenticação, autorização por usuário ou 
 [2]: ../migrations/001_initial.sql "Migração inicial do banco de dados"
 [3]: ../src/routes/api.js "Rotas HTTP da API"
 [4]: ../src/validation.js "Schemas de validação da API"
+
+---
+
+## 17. Rotas para o agente do WhatsApp (economia de tokens)
+
+### `GET /api/v1/agent/context?ambientId=<uuid>`
+
+Contexto compacto que o n8n busca antes de chamar o modelo.
+
+```json
+{
+  "data": {
+    "accounts": [{ "id": "aae0734f-…", "shortId": "aae0734f", "name": "Nubank", "type": "checking" }],
+    "categories": ["pets", "salário", "alimentação", "transporte", "lazer", "moradia", "outros"],
+    "usedCategories": [{ "category": "pets", "type": "expense", "transactionCount": 3 }]
+  }
+}
+```
+
+`404` quando o ambiente não existe; `400` quando `ambientId` não é um UUID.
+
+### `GET /api/v1/transactions?search=<texto>`
+
+Novo filtro opcional: busca (sem diferenciar maiúsculas) na descrição, na categoria e no nome da conta.
+
+### MCP `POST /mcp/agent?ambientId=<uuid>`
+
+Servidor MCP com 9 ferramentas, já limitado ao ambiente da URL, com respostas em texto compacto e IDs curtos (8 caracteres). Veja o README para a lista de ferramentas.

@@ -681,3 +681,51 @@ test('atualiza conta e transação e exclui transação', async () => {
     .expect(200);
   assert.equal(remaining.body.pagination.total, 0);
 });
+
+function agentMcp(ambientId, method, params, id = 900) {
+  return request(app.server)
+    .post(`/mcp/agent?ambientId=${ambientId}`)
+    .set('accept', 'application/json, text/event-stream')
+    .send({ jsonrpc: '2.0', id, method, params });
+}
+
+test('MCP do agente: ambiente na URL, IDs curtos e respostas em texto compacto', async () => {
+  const ambient = payload(await request(app.server).post('/api/v1/ambient').send({ name: 'Ambiente agente', type: 'vip' }).expect(201));
+  const account = payload(await request(app.server).post('/api/v1/accounts').send({
+    name: 'Nubank', type: 'checking', ambientId: ambient.id, openingBalanceCents: 10000,
+  }).expect(201));
+
+  await request(app.server).post('/mcp/agent').send({}).expect(400);
+
+  const tools = mcpResult(await agentMcp(ambient.id, 'tools/list', undefined, 901).expect(200)).tools;
+  assert.deepEqual(tools.map((tool) => tool.name), [
+    'list_accounts', 'create_account', 'create_transaction', 'list_transactions', 'update_transaction',
+    'delete_transaction', 'create_transfer', 'get_summary', 'get_expenses_by_category',
+  ]);
+  assert.equal('ambientId' in tools.find((tool) => tool.name === 'create_transaction').inputSchema.properties, false);
+
+  const call = async (name, args, id) => {
+    const result = mcpResult(await agentMcp(ambient.id, 'tools/call', { name, arguments: args }, id).expect(200));
+    assert.equal(result.isError, undefined, result.content?.[0]?.text);
+    assert.equal(result.structuredContent, undefined);
+    return result.content[0].text;
+  };
+
+  const created = await call('create_transaction', {
+    accountId: account.id.slice(0, 8), type: 'expense', amountCents: 4590,
+    category: 'Pets', description: 'Ração', occurredOn: '2026-10-05',
+  }, 902);
+  assert.match(created, /Registrado: [0-9a-f]{8} \| 2026-10-05 \| Saída \| R\$ 45,90 \| Nubank \| pets \| Ração/);
+  const shortTx = created.split(' ')[1];
+
+  const listed = await call('list_transactions', { from: '2026-10-01', to: '2026-10-31', search: 'raç' }, 903);
+  assert.match(listed, /^1 de 1\n/);
+  assert.match(await call('update_transaction', { id: shortTx, amountCents: 5000 }, 904), /R\$ 50,00/);
+
+  const context = payload(await request(app.server).get(`/api/v1/agent/context?ambientId=${ambient.id}`).expect(200));
+  assert.equal(context.accounts[0].shortId, account.id.slice(0, 8));
+  assert.equal(context.categories[0], 'pets');
+  assert.ok(context.categories.includes('alimentação'));
+
+  assert.match(await call('delete_transaction', { id: shortTx }, 905), /^Excluído:/);
+});

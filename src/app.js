@@ -4,6 +4,7 @@ const sensible = require('@fastify/sensible');
 const { FinancialRepository, NotFoundError, ConflictError } = require('./db/repository');
 const { apiRoutes } = require('./routes/api');
 const { mcpRoutes } = require('./mcp');
+const { agentMcpRoutes } = require('./mcp-agent');
 
 function createApp({ database, logger = true } = {}) {
   if (!database) throw new Error('database é obrigatório.');
@@ -41,6 +42,7 @@ function createApp({ database, logger = true } = {}) {
 
   app.register(apiRoutes, { prefix: '/api/v1' });
   app.register(mcpRoutes);
+  app.register(agentMcpRoutes);
 
   app.addHook('onClose', async () => {
     database.close();
